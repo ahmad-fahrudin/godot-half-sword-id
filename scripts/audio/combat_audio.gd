@@ -9,6 +9,7 @@ var _parry_wav: AudioStreamWAV
 var _slash_wav: AudioStreamWAV
 var _crunch_wav: AudioStreamWAV
 var _whoosh_wav: AudioStreamWAV
+var _lodge_wav: AudioStreamWAV
 var _players: Array[AudioStreamPlayer3D] = []
 var _cursor: int = 0
 var _rng := RandomNumberGenerator.new()
@@ -20,6 +21,7 @@ func _ready() -> void:
 	_slash_wav = _synth_slash()
 	_crunch_wav = _synth_crunch()
 	_whoosh_wav = _synth_whoosh()
+	_lodge_wav = _synth_lodge()
 
 	for i in range(POOL_SIZE):
 		var player := AudioStreamPlayer3D.new()
@@ -39,6 +41,7 @@ func _exit_tree() -> void:
 	_slash_wav = null
 	_crunch_wav = null
 	_whoosh_wav = null
+	_lodge_wav = null
 
 
 func play_parry(world_pos: Vector3, strength: float = 1.0) -> void:
@@ -59,6 +62,10 @@ func play_sever_crunch(world_pos: Vector3) -> void:
 func play_whoosh(world_pos: Vector3, speed: float) -> void:
 	var db := clampf(-16.0 + speed * 0.9, -16.0, -5.0)
 	_play_at(_whoosh_wav, world_pos, db, clampf(0.85 + speed * 0.04, 0.8, 1.35))
+
+
+func play_lodge(world_pos: Vector3) -> void:
+	_play_at(_lodge_wav, world_pos, 0.5, _rng.randf_range(0.88, 1.06))
 
 
 func _play_at(stream: AudioStreamWAV, world_pos: Vector3, volume_db: float, pitch: float) -> void:
@@ -101,30 +108,46 @@ func _synth_parry() -> AudioStreamWAV:
 
 
 func _synth_slash() -> AudioStreamWAV:
-	var count := int(SAMPLE_RATE * 0.19)
+	var count := int(SAMPLE_RATE * 0.24)
 	var out := PackedFloat32Array()
 	out.resize(count)
 	var lp := 0.0
 	for i in range(count):
 		var t := float(i) / float(SAMPLE_RATE)
-		var env := exp(-t * 22.0)
+		var env := exp(-t * 17.0)
 		var noise := _rng.randf_range(-1.0, 1.0)
-		lp = lerpf(lp, noise, 0.28)
-		var thud := sin(TAU * (135.0 - t * 280.0) * t) * exp(-t * 28.0) * 0.55
-		out[i] = (lp * env * 0.8 + thud) * 0.85
+		lp = lerpf(lp, noise, 0.34)
+		var wet := sin(TAU * (240.0 + sin(TAU * 42.0 * t) * 70.0) * t) * exp(-t * 24.0) * 0.35
+		var thud := sin(TAU * (115.0 - t * 240.0) * t) * exp(-t * 22.0) * 0.65
+		out[i] = (lp * env * 0.85 + thud + wet) * 0.92
 	return _build_wav(out)
 
 
 func _synth_crunch() -> AudioStreamWAV:
-	var count := int(SAMPLE_RATE * 0.28)
+	var count := int(SAMPLE_RATE * 0.34)
 	var out := PackedFloat32Array()
 	out.resize(count)
 	for i in range(count):
 		var t := float(i) / float(SAMPLE_RATE)
+		var env := exp(-t * 13.0)
+		var snap := sin(TAU * 165.0 * t) * exp(-t * 48.0) * 0.85
+		var crack := sin(TAU * 82.0 * t) * exp(-t * 16.0) * 0.75
+		var grit := _rng.randf_range(-1.0, 1.0) * (0.4 + 0.6 * absf(sin(TAU * 46.0 * t))) * env
+		out[i] = (snap + crack + grit * 0.82) * 0.95
+	return _build_wav(out)
+
+
+func _synth_lodge() -> AudioStreamWAV:
+	var count := int(SAMPLE_RATE * 0.22)
+	var out := PackedFloat32Array()
+	out.resize(count)
+	var lp := 0.0
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
 		var env := exp(-t * 16.0)
-		var crack := sin(TAU * 92.0 * t) * exp(-t * 20.0) * 0.7
-		var grit := _rng.randf_range(-1.0, 1.0) * (0.4 + 0.6 * absf(sin(TAU * 38.0 * t))) * env
-		out[i] = (crack + grit * 0.75) * 0.9
+		lp = lerpf(lp, _rng.randf_range(-1.0, 1.0), 0.18)
+		var sub := sin(TAU * (98.0 - t * 180.0) * t) * exp(-t * 18.0) * 0.85
+		out[i] = (sub + lp * env * 0.55) * 0.9
 	return _build_wav(out)
 
 

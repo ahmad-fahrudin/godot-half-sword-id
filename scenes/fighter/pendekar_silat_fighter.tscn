@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/fighter/hybrid_fighter.tscn" id="1_base"]
 [ext_resource type="PackedScene" path="res://assets/characters/pendekar_silat/torso.glb" id="2_torso"]
@@ -11,6 +11,7 @@
 [ext_resource type="PackedScene" path="res://assets/characters/pendekar_silat/left_shin.glb" id="9_l_shin"]
 [ext_resource type="PackedScene" path="res://assets/characters/pendekar_silat/right_thigh.glb" id="10_r_thigh"]
 [ext_resource type="PackedScene" path="res://assets/characters/pendekar_silat/right_shin.glb" id="11_r_shin"]
+[ext_resource type="PackedScene" path="res://assets/weapons/golok_silat.glb" id="12_golok"]
 
 [node name="PendekarSilatFighter" instance=ExtResource("1_base")]
 is_player = false
@@ -68,3 +69,18 @@ visible = false
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0)
 
 [node name="ShinModel" parent="RagdollRoot/RightLeg/KneePivot" instance=ExtResource("11_r_shin")]
+
+[node name="Longsword" parent="RagdollRoot"]
+mass = 1.35
+thrust_damage_mult = 4.4
+
+[node name="GripMesh" parent="RagdollRoot/Longsword"]
+visible = false
+
+[node name="GuardMesh" parent="RagdollRoot/Longsword"]
+visible = false
+
+[node name="BladeMesh" parent="RagdollRoot/Longsword"]
+visible = false
+
+[node name="WeaponModel" parent="RagdollRoot/Longsword" instance=ExtResource("12_golok")]

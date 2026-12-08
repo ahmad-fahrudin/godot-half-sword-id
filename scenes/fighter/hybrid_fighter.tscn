@@ -5,7 +5,7 @@
 [ext_resource type="PackedScene" path="res://scenes/weapons/longsword.tscn" id="3_sword"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_move"]
-radius = 0.28
+radius = 0.21
 height = 0.96
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_torso"]

@@ -19,6 +19,7 @@ var _stain_amount: float = 0.0
 var _spray_timer: float = 0.0
 var _spray_pulse: float = 0.0
 var _material_entries: Array[Dictionary] = []
+var _wound_count: int = 0
 
 
 func _ready() -> void:
@@ -93,8 +94,9 @@ func receive_weapon_hit(
 	limb_hp = maxf(limb_hp - local_dmg, 0.0)
 
 	if sharp:
-		_apply_blood_stain(clampf(local_dmg / 34.0, 0.18, 0.75))
-		bleed_rate = minf(bleed_rate + clampf(local_dmg * 0.075, 0.4, 3.5), 9.0)
+		_apply_blood_stain(clampf(local_dmg / 30.0, 0.22, 0.80))
+		_spawn_wound_gash(world_pos, swing_dir, local_dmg)
+		bleed_rate = minf(bleed_rate + clampf(local_dmg * 0.09, 0.5, 4.2), 11.0)
 
 	if limb_hp <= max_limb_hp * 0.35:
 		is_crippled = true
@@ -148,18 +150,62 @@ func _apply_blood_stain(delta_stain: float) -> void:
 			mat.roughness = lerpf(base_rgh, 0.22, _stain_amount)
 
 
+func _spawn_wound_gash(world_pos: Vector3, swing_dir: Vector3, local_dmg: float) -> void:
+	if _wound_count >= 6:
+		return
+	_wound_count += 1
+	var gash := MeshInstance3D.new()
+	gash.name = "WoundGash_%d" % _wound_count
+	var box := BoxMesh.new()
+	var len_scale := clampf(0.05 + local_dmg * 0.0022, 0.05, 0.14)
+	box.size = Vector3(len_scale, 0.014, 0.022)
+	gash.mesh = box
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.26, 0.012, 0.015, 1.0)
+	mat.roughness = 0.16
+	mat.metallic = 0.08
+	gash.material_override = mat
+	add_child(gash)
+
+	var local_hit := to_local(world_pos)
+	var radial := Vector3(local_hit.x, 0.0, local_hit.z)
+	if radial.length_squared() < 0.0004:
+		radial = Vector3(0.0, 0.0, -1.0)
+	var surface_r := 0.115 if limb_name == "Torso" else (0.095 if limb_name == "Head" else 0.055)
+	var clamped_pos := Vector3(radial.normalized().x * surface_r, clampf(local_hit.y, -0.22, 0.22), radial.normalized().z * surface_r)
+	gash.position = clamped_pos
+	var local_dir := (global_transform.basis.inverse() * swing_dir).normalized()
+	if local_dir.length_squared() > 0.01:
+		gash.look_at(gash.global_transform.origin + swing_dir.normalized(), Vector3.UP)
+
+
 func _spawn_stump_cap() -> void:
 	if get_node_or_null("StumpCap"):
 		return
 	var cap := MeshInstance3D.new()
 	cap.name = "StumpCap"
 	var sphere := SphereMesh.new()
-	sphere.radius = 0.068
-	sphere.height = 0.1
+	sphere.radius = 0.064
+	sphere.height = 0.095
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.42, 0.02, 0.02, 1.0)
-	mat.roughness = 0.2
+	mat.albedo_color = Color(0.38, 0.015, 0.018, 1.0)
+	mat.roughness = 0.18
 	cap.mesh = sphere
 	cap.material_override = mat
 	cap.position = stump_local_pos
 	add_child(cap)
+
+	var bone := MeshInstance3D.new()
+	bone.name = "BoneCore"
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.020
+	cyl.bottom_radius = 0.024
+	cyl.height = 0.048
+	var bone_mat := StandardMaterial3D.new()
+	bone_mat.albedo_color = Color(0.86, 0.81, 0.71, 1.0)
+	bone_mat.roughness = 0.45
+	bone.mesh = cyl
+	bone.material_override = bone_mat
+	bone.position = Vector3(0.0, 0.018 if stump_local_pos.y >= 0.0 else -0.018, 0.0)
+	cap.add_child(bone)

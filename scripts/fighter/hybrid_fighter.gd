@@ -53,6 +53,8 @@ var _stride_amp: float = 0.0
 var _stride_dir: float = 1.0
 var _pelvis_bob: float = 0.0
 var _move_lean_local: Vector2 = Vector2.ZERO
+var _balance_loss_timer: float = 0.0
+var _half_sword_joint: Generic6DOFJoint3D
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 var _limbs: Array[FighterLimb] = []
 var _shock_timer: float = 0.0
@@ -105,8 +107,12 @@ func apply_limb_damage(
 		elif damage >= 16.0:
 			_shock_timer = maxf(_shock_timer, 0.38)
 
-		if enable_knockdown and _knockdown_timer <= 0.0 and ((limb == _head and damage >= 24.0) or damage >= 38.0):
-			_enter_knockdown(1.3)
+		if enable_knockdown and _knockdown_timer <= 0.0 and (
+			(limb == _head and damage >= 22.0)
+			or ((limb == _l_leg or limb == _r_leg) and damage >= 18.0)
+			or damage >= 34.0
+		):
+			_enter_knockdown(1.25)
 
 	if sever_now:
 		limb.sever(impulse)
@@ -228,6 +234,7 @@ func _physics_process(delta: float) -> void:
 	_update_locomotion(delta)
 	_update_kinematic_legs(delta)
 	_update_active_ragdoll()
+	_check_balance_stumble(delta)
 
 
 func _process_bleeding(delta: float) -> void:
@@ -470,8 +477,9 @@ func _update_active_ragdoll() -> void:
 		)
 		var l_kp := 220.0 * pain_scale * l_arm_scale
 		if half_sword and not _weapon_dropped:
-			l_target_world = _weapon.global_transform * Vector3(0.0, 0.46, 0.0)
-			l_kp = 540.0 * pain_scale * l_arm_scale
+			l_target_world = _weapon.global_transform * Vector3(0.0, 0.44, 0.0)
+			l_kp = 580.0 * pain_scale * l_arm_scale
+		_update_half_sword_joint(half_sword, l_hand_world, l_target_world, l_arm_scale)
 
 		_l_forearm.apply_force(PDController.compute_linear_force(
 			l_hand_world,
@@ -490,6 +498,58 @@ func _update_active_ragdoll() -> void:
 			5.0,
 			55.0
 		))
+	else:
+		_release_half_sword_joint()
+
+
+func _update_half_sword_joint(wants_grip: bool, l_hand_world: Vector3, blade_grip_world: Vector3, l_arm_scale: float) -> void:
+	if not wants_grip or _weapon_dropped or is_ko or _knockdown_timer > 0.0 or l_arm_scale <= 0.4:
+		_release_half_sword_joint()
+		return
+	if is_instance_valid(_half_sword_joint):
+		return
+	if l_hand_world.distance_to(blade_grip_world) <= 0.16:
+		var j := Generic6DOFJoint3D.new()
+		j.name = "HalfSwordGripJoint"
+		_ragdoll_root.add_child(j)
+		j.global_position = blade_grip_world
+		j.node_a = _l_forearm.get_path()
+		j.node_b = _weapon.get_path()
+		for axis_fn in ["set_flag_x", "set_flag_y", "set_flag_z"]:
+			j.call(axis_fn, Generic6DOFJoint3D.FLAG_ENABLE_LINEAR_LIMIT, true)
+			j.call(axis_fn, Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT, true)
+		for param in [
+			[Generic6DOFJoint3D.PARAM_LINEAR_LOWER_LIMIT, -0.02],
+			[Generic6DOFJoint3D.PARAM_LINEAR_UPPER_LIMIT, 0.02],
+			[Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, deg_to_rad(-16.0)],
+			[Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, deg_to_rad(16.0)],
+		]:
+			j.set_param_x(param[0], param[1])
+			j.set_param_y(param[0], param[1])
+			j.set_param_z(param[0], param[1])
+		_half_sword_joint = j
+
+
+func _release_half_sword_joint() -> void:
+	if is_instance_valid(_half_sword_joint):
+		_half_sword_joint.node_a = NodePath()
+		_half_sword_joint.node_b = NodePath()
+		_half_sword_joint.queue_free()
+	_half_sword_joint = null
+
+
+func _check_balance_stumble(delta: float) -> void:
+	if not enable_knockdown:
+		return
+	var diff := _torso.global_position - _hip_anchor.global_position
+	var horiz_err := Vector2(diff.x, diff.z).length()
+	if horiz_err > 0.46:
+		_balance_loss_timer += delta
+		if _balance_loss_timer >= 0.18:
+			_balance_loss_timer = 0.0
+			_enter_knockdown(1.1)
+	else:
+		_balance_loss_timer = maxf(_balance_loss_timer - delta * 2.0, 0.0)
 
 
 func _compute_weapon_target_basis(aim: Vector2, aim_vel: Vector2, thrusting: bool, half_sword: bool) -> Basis:
@@ -522,6 +582,9 @@ func _drop_weapon() -> void:
 	if _weapon_dropped:
 		return
 	_weapon_dropped = true
+	_release_half_sword_joint()
+	if _weapon:
+		_weapon.release_lodge()
 	if _weapon_joint:
 		_weapon_joint.node_a = NodePath()
 		_weapon_joint.node_b = NodePath()
@@ -529,6 +592,7 @@ func _drop_weapon() -> void:
 
 func _enter_knockdown(duration: float) -> void:
 	_knockdown_timer = duration
+	_release_half_sword_joint()
 	collision_layer = 0
 	collision_mask = 0
 	velocity = Vector3.ZERO
