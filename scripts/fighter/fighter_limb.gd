@@ -18,7 +18,7 @@ var is_severed: bool = false
 var _stain_amount: float = 0.0
 var _spray_timer: float = 0.0
 var _spray_pulse: float = 0.0
-var _base_color: Color = Color.WHITE
+var _material_entries: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -27,12 +27,46 @@ func _ready() -> void:
 
 
 func apply_unique_armor_material(base_mat: StandardMaterial3D) -> void:
-	_base_color = base_mat.albedo_color
+	_material_entries.clear()
 	for sub in get_children():
 		if sub is MeshInstance3D and sub.name != "VisorMesh" and sub.name != "StumpCap":
 			var mesh_inst := sub as MeshInstance3D
 			var mat := base_mat.duplicate() as StandardMaterial3D
 			mesh_inst.material_override = mat
+			_material_entries.append({
+				"mat": mat,
+				"base_color": mat.albedo_color,
+				"base_roughness": mat.roughness,
+			})
+
+
+func prepare_textured_materials() -> void:
+	_material_entries.clear()
+	for child in get_children():
+		if child is MeshInstance3D and (child.name == "MeshInstance3D" or child.name == "VisorMesh"):
+			(child as MeshInstance3D).visible = false
+	_collect_mesh_materials(self)
+
+
+func _collect_mesh_materials(node: Node) -> void:
+	for child in node.get_children():
+		if child.name == "MeshInstance3D" or child.name == "VisorMesh" or child.name == "StumpCap":
+			continue
+		if child is MeshInstance3D:
+			var mesh_inst := child as MeshInstance3D
+			if mesh_inst.mesh:
+				var count := mesh_inst.mesh.get_surface_count()
+				for i in range(count):
+					var orig := mesh_inst.get_active_material(i)
+					if orig is StandardMaterial3D:
+						var dup := (orig as StandardMaterial3D).duplicate() as StandardMaterial3D
+						mesh_inst.set_surface_override_material(i, dup)
+						_material_entries.append({
+							"mat": dup,
+							"base_color": dup.albedo_color,
+							"base_roughness": dup.roughness,
+						})
+		_collect_mesh_materials(child)
 
 
 func _physics_process(delta: float) -> void:
@@ -105,12 +139,13 @@ func sever(impulse: Vector3) -> void:
 func _apply_blood_stain(delta_stain: float) -> void:
 	_stain_amount = clampf(_stain_amount + delta_stain, 0.0, 0.92)
 	var blood_color := Color(0.36, 0.02, 0.02, 1.0)
-	for sub in get_children():
-		if sub is MeshInstance3D and sub.name != "VisorMesh" and sub.name != "StumpCap":
-			var mat := (sub as MeshInstance3D).material_override as StandardMaterial3D
-			if mat:
-				mat.albedo_color = _base_color.lerp(blood_color, _stain_amount)
-				mat.roughness = lerpf(0.55, 0.22, _stain_amount)
+	for entry in _material_entries:
+		var mat := entry["mat"] as StandardMaterial3D
+		if mat:
+			var base_col := entry["base_color"] as Color
+			var base_rgh := float(entry["base_roughness"])
+			mat.albedo_color = base_col.lerp(blood_color, _stain_amount)
+			mat.roughness = lerpf(base_rgh, 0.22, _stain_amount)
 
 
 func _spawn_stump_cap() -> void:

@@ -1,0 +1,57 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/fighter/hybrid_fighter.tscn" id="1_base"]
+[ext_resource type="PackedScene" path="res://assets/characters/petani/torso.glb" id="2_torso"]
+[ext_resource type="PackedScene" path="res://assets/characters/petani/head.glb" id="3_head"]
+[ext_resource type="PackedScene" path="res://assets/characters/petani/right_upper_arm.glb" id="4_r_uarm"]
+[ext_resource type="PackedScene" path="res://assets/characters/petani/right_forearm.glb" id="5_r_farm"]
+[ext_resource type="PackedScene" path="res://assets/characters/petani/left_upper_arm.glb" id="6_l_uarm"]
+[ext_resource type="PackedScene" path="res://assets/characters/petani/left_forearm.glb" id="7_l_farm"]
+[ext_resource type="PackedScene" path="res://assets/characters/petani/left_leg.glb" id="8_l_leg"]
+[ext_resource type="PackedScene" path="res://assets/characters/petani/right_leg.glb" id="9_r_leg"]
+
+[node name="PetaniFighter" instance=ExtResource("1_base")]
+use_custom_visuals = true
+
+[node name="MeshInstance3D" parent="RagdollRoot/Torso"]
+visible = false
+
+[node name="VisualModel" parent="RagdollRoot/Torso" instance=ExtResource("2_torso")]
+
+[node name="MeshInstance3D" parent="RagdollRoot/Head"]
+visible = false
+
+[node name="VisorMesh" parent="RagdollRoot/Head"]
+visible = false
+
+[node name="VisualModel" parent="RagdollRoot/Head" instance=ExtResource("3_head")]
+
+[node name="MeshInstance3D" parent="RagdollRoot/RightUpperArm"]
+visible = false
+
+[node name="VisualModel" parent="RagdollRoot/RightUpperArm" instance=ExtResource("4_r_uarm")]
+
+[node name="MeshInstance3D" parent="RagdollRoot/RightForearm"]
+visible = false
+
+[node name="VisualModel" parent="RagdollRoot/RightForearm" instance=ExtResource("5_r_farm")]
+
+[node name="MeshInstance3D" parent="RagdollRoot/LeftUpperArm"]
+visible = false
+
+[node name="VisualModel" parent="RagdollRoot/LeftUpperArm" instance=ExtResource("6_l_uarm")]
+
+[node name="MeshInstance3D" parent="RagdollRoot/LeftForearm"]
+visible = false
+
+[node name="VisualModel" parent="RagdollRoot/LeftForearm" instance=ExtResource("7_l_farm")]
+
+[node name="MeshInstance3D" parent="RagdollRoot/LeftLeg"]
+visible = false
+
+[node name="VisualModel" parent="RagdollRoot/LeftLeg" instance=ExtResource("8_l_leg")]
+
+[node name="MeshInstance3D" parent="RagdollRoot/RightLeg"]
+visible = false
+
+[node name="VisualModel" parent="RagdollRoot/RightLeg" instance=ExtResource("9_r_leg")]

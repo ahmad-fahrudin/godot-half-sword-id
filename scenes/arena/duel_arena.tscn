@@ -1,7 +1,8 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/arena/duel_arena.gd" id="1_arena"]
-[ext_resource type="PackedScene" path="res://scenes/fighter/hybrid_fighter.tscn" id="2_fighter"]
+[ext_resource type="PackedScene" path="res://scenes/fighter/petani_fighter.tscn" id="2_petani"]
+[ext_resource type="PackedScene" path="res://scenes/fighter/pendekar_silat_fighter.tscn" id="5_silat"]
 [ext_resource type="Script" path="res://scripts/camera/duel_camera.gd" id="3_camera"]
 [ext_resource type="PackedScene" path="res://scenes/ui/duel_hud.tscn" id="4_hud"]
 
@@ -50,15 +51,13 @@ shape = SubResource("BoxShape3D_floor")
 mesh = SubResource("BoxMesh_floor")
 surface_material_override/0 = SubResource("StandardMaterial3D_floor")
 
-[node name="PlayerFighter" parent="." instance=ExtResource("2_fighter")]
+[node name="PlayerFighter" parent="." instance=ExtResource("2_petani")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 2.2)
 is_player = true
-body_tint = Color(0.22, 0.48, 0.86, 1)
 
-[node name="EnemyFighter" parent="." instance=ExtResource("2_fighter")]
+[node name="EnemyFighter" parent="." instance=ExtResource("5_silat")]
 transform = Transform3D(-1, 0, -8.74228e-08, 0, 1, 0, 8.74228e-08, 0, -1, 0, 0.05, -2.2)
 is_player = false
-body_tint = Color(0.8, 0.25, 0.22, 1)
 
 [node name="DuelCamera" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.75, 1.7, 5.2)

@@ -14,6 +14,7 @@ signal blood_dripped(world_pos: Vector3, radius: float)
 @export var move_speed: float = 3.2
 @export var turn_speed: float = 9.0
 @export var body_tint: Color = Color(0.24, 0.48, 0.85, 1.0)
+@export var use_custom_visuals: bool = false
 @export var enable_dismemberment: bool = true
 @export var enable_knockdown: bool = true
 
@@ -173,7 +174,10 @@ func _setup_limbs_and_visuals() -> void:
 	armor_mat.roughness = 0.55
 
 	for limb in _limbs:
-		limb.apply_unique_armor_material(armor_mat)
+		if use_custom_visuals:
+			limb.prepare_textured_materials()
+		else:
+			limb.apply_unique_armor_material(armor_mat)
 
 	_l_leg.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	_r_leg.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
