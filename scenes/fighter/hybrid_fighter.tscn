@@ -1,0 +1,248 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://scripts/fighter/hybrid_fighter.gd" id="1_fighter"]
+[ext_resource type="Script" path="res://scripts/fighter/fighter_limb.gd" id="2_limb"]
+[ext_resource type="PackedScene" path="res://scenes/weapons/longsword.tscn" id="3_sword"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_move"]
+radius = 0.28
+height = 0.96
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_torso"]
+size = Vector3(0.36, 0.48, 0.22)
+
+[sub_resource type="BoxMesh" id="BoxMesh_torso"]
+size = Vector3(0.36, 0.48, 0.22)
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_head"]
+radius = 0.14
+
+[sub_resource type="SphereMesh" id="SphereMesh_head"]
+radius = 0.14
+height = 0.28
+
+[sub_resource type="BoxMesh" id="BoxMesh_visor"]
+size = Vector3(0.18, 0.06, 0.08)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_visor"]
+albedo_color = Color(0.12, 0.13, 0.16, 1)
+metallic = 0.7
+roughness = 0.3
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_upper_arm"]
+radius = 0.058
+height = 0.3
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_upper_arm"]
+radius = 0.058
+height = 0.3
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_forearm"]
+radius = 0.05
+height = 0.3
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_forearm"]
+radius = 0.05
+height = 0.3
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_leg"]
+radius = 0.085
+height = 0.88
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_leg"]
+radius = 0.085
+height = 0.88
+
+[node name="HybridFighter" type="CharacterBody3D"]
+script = ExtResource("1_fighter")
+
+[node name="MovementCapsule" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.48, 0)
+shape = SubResource("CapsuleShape3D_move")
+
+[node name="HipAnchor" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.16, 0)
+
+[node name="RagdollRoot" type="Node3D" parent="."]
+
+[node name="Torso" type="RigidBody3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.24, 0)
+mass = 18.0
+script = ExtResource("2_limb")
+limb_name = "Torso"
+damage_multiplier = 1.0
+max_limb_hp = 110.0
+severable = false
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="RagdollRoot/Torso"]
+shape = SubResource("BoxShape3D_torso")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="RagdollRoot/Torso"]
+mesh = SubResource("BoxMesh_torso")
+
+[node name="Head" type="RigidBody3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.66, 0)
+mass = 4.5
+script = ExtResource("2_limb")
+limb_name = "Head"
+damage_multiplier = 2.0
+max_limb_hp = 40.0
+severable = true
+joint_path = NodePath("../NeckJoint")
+stump_local_pos = Vector3(0, -0.13, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="RagdollRoot/Head"]
+shape = SubResource("SphereShape3D_head")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="RagdollRoot/Head"]
+mesh = SubResource("SphereMesh_head")
+
+[node name="VisorMesh" type="MeshInstance3D" parent="RagdollRoot/Head"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, -0.12)
+mesh = SubResource("BoxMesh_visor")
+surface_material_override/0 = SubResource("StandardMaterial3D_visor")
+
+[node name="RightUpperArm" type="RigidBody3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.24, 1.32, 0)
+mass = 2.6
+script = ExtResource("2_limb")
+limb_name = "RightArm"
+damage_multiplier = 0.65
+max_limb_hp = 52.0
+severable = true
+joint_path = NodePath("../RightShoulderJoint")
+stump_local_pos = Vector3(0, 0.14, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="RagdollRoot/RightUpperArm"]
+shape = SubResource("CapsuleShape3D_upper_arm")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="RagdollRoot/RightUpperArm"]
+mesh = SubResource("CapsuleMesh_upper_arm")
+
+[node name="RightForearm" type="RigidBody3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.24, 1.02, 0)
+mass = 1.8
+script = ExtResource("2_limb")
+limb_name = "RightForearm"
+damage_multiplier = 0.55
+max_limb_hp = 42.0
+severable = true
+joint_path = NodePath("../RightElbowJoint")
+stump_local_pos = Vector3(0, 0.14, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="RagdollRoot/RightForearm"]
+shape = SubResource("CapsuleShape3D_forearm")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="RagdollRoot/RightForearm"]
+mesh = SubResource("CapsuleMesh_forearm")
+
+[node name="LeftUpperArm" type="RigidBody3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.24, 1.32, 0)
+mass = 2.6
+script = ExtResource("2_limb")
+limb_name = "LeftArm"
+damage_multiplier = 0.65
+max_limb_hp = 52.0
+severable = true
+joint_path = NodePath("../LeftShoulderJoint")
+stump_local_pos = Vector3(0, 0.14, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="RagdollRoot/LeftUpperArm"]
+shape = SubResource("CapsuleShape3D_upper_arm")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="RagdollRoot/LeftUpperArm"]
+mesh = SubResource("CapsuleMesh_upper_arm")
+
+[node name="LeftForearm" type="RigidBody3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.24, 1.02, 0)
+mass = 1.8
+script = ExtResource("2_limb")
+limb_name = "LeftForearm"
+damage_multiplier = 0.55
+max_limb_hp = 42.0
+severable = true
+joint_path = NodePath("../LeftElbowJoint")
+stump_local_pos = Vector3(0, 0.14, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="RagdollRoot/LeftForearm"]
+shape = SubResource("CapsuleShape3D_forearm")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="RagdollRoot/LeftForearm"]
+mesh = SubResource("CapsuleMesh_forearm")
+
+[node name="LeftLeg" type="RigidBody3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.12, 0.48, 0)
+mass = 6.0
+script = ExtResource("2_limb")
+limb_name = "LeftLeg"
+damage_multiplier = 0.7
+max_limb_hp = 62.0
+severable = true
+joint_path = NodePath("../LeftHipJoint")
+stump_local_pos = Vector3(0, 0.42, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="RagdollRoot/LeftLeg"]
+shape = SubResource("CapsuleShape3D_leg")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="RagdollRoot/LeftLeg"]
+mesh = SubResource("CapsuleMesh_leg")
+
+[node name="RightLeg" type="RigidBody3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.12, 0.48, 0)
+mass = 6.0
+script = ExtResource("2_limb")
+limb_name = "RightLeg"
+damage_multiplier = 0.7
+max_limb_hp = 62.0
+severable = true
+joint_path = NodePath("../RightHipJoint")
+stump_local_pos = Vector3(0, 0.42, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="RagdollRoot/RightLeg"]
+shape = SubResource("CapsuleShape3D_leg")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="RagdollRoot/RightLeg"]
+mesh = SubResource("CapsuleMesh_leg")
+
+[node name="Longsword" parent="RagdollRoot" instance=ExtResource("3_sword")]
+transform = Transform3D(1, 0, 0, 0, 0.707107, 0.707107, 0, -0.707107, 0.707107, 0.24, 0.87, 0)
+
+[node name="NeckJoint" type="Generic6DOFJoint3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+node_a = NodePath("../Torso")
+node_b = NodePath("../Head")
+
+[node name="RightShoulderJoint" type="Generic6DOFJoint3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.22, 1.43, 0)
+node_a = NodePath("../Torso")
+node_b = NodePath("../RightUpperArm")
+
+[node name="RightElbowJoint" type="Generic6DOFJoint3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.24, 1.17, 0)
+node_a = NodePath("../RightUpperArm")
+node_b = NodePath("../RightForearm")
+
+[node name="LeftShoulderJoint" type="Generic6DOFJoint3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.22, 1.43, 0)
+node_a = NodePath("../Torso")
+node_b = NodePath("../LeftUpperArm")
+
+[node name="LeftElbowJoint" type="Generic6DOFJoint3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.24, 1.17, 0)
+node_a = NodePath("../LeftUpperArm")
+node_b = NodePath("../LeftForearm")
+
+[node name="LeftHipJoint" type="Generic6DOFJoint3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.12, 0.96, 0)
+node_a = NodePath("../Torso")
+node_b = NodePath("../LeftLeg")
+
+[node name="RightHipJoint" type="Generic6DOFJoint3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.12, 0.96, 0)
+node_a = NodePath("../Torso")
+node_b = NodePath("../RightLeg")
+
+[node name="WeaponGripJoint" type="Generic6DOFJoint3D" parent="RagdollRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.24, 0.87, 0)
+node_a = NodePath("../RightForearm")
+node_b = NodePath("../Longsword")

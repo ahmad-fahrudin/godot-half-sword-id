@@ -1,0 +1,130 @@
+class_name FighterLimb
+extends RigidBody3D
+## Bagian tubuh fisik dengan HP lokal, pendarahan, noda luka, dan pemutusan joint (dismemberment).
+
+@export var limb_name: String = "Torso"
+@export var damage_multiplier: float = 1.0
+@export var max_limb_hp: float = 55.0
+@export var severable: bool = true
+@export var joint_path: NodePath
+@export var stump_local_pos: Vector3 = Vector3.ZERO
+
+var owner_fighter: Node
+var limb_hp: float = 55.0
+var bleed_rate: float = 0.0
+var is_crippled: bool = false
+var is_severed: bool = false
+
+var _stain_amount: float = 0.0
+var _spray_timer: float = 0.0
+var _spray_pulse: float = 0.0
+var _base_color: Color = Color.WHITE
+
+
+func _ready() -> void:
+	add_to_group("fighter_limb")
+	limb_hp = max_limb_hp
+
+
+func apply_unique_armor_material(base_mat: StandardMaterial3D) -> void:
+	_base_color = base_mat.albedo_color
+	for sub in get_children():
+		if sub is MeshInstance3D and sub.name != "VisorMesh" and sub.name != "StumpCap":
+			var mesh_inst := sub as MeshInstance3D
+			var mat := base_mat.duplicate() as StandardMaterial3D
+			mesh_inst.material_override = mat
+
+
+func _physics_process(delta: float) -> void:
+	if _spray_timer > 0.0:
+		_spray_timer -= delta
+		_spray_pulse -= delta
+		if _spray_pulse <= 0.0:
+			_spray_pulse = 0.22
+			var spray_dir := (global_transform.basis.y + Vector3(0.0, 0.4, 0.0)).normalized()
+			HitEffects.spawn_burst(get_tree().current_scene, global_transform * stump_local_pos, false, spray_dir, 0.85)
+
+
+func receive_weapon_hit(
+	zone_name: String,
+	base_damage: float,
+	world_pos: Vector3,
+	impulse: Vector3,
+	swing_dir: Vector3 = Vector3.UP
+) -> void:
+	apply_impulse(impulse * 0.55, world_pos - global_position)
+
+	var sharp := zone_name == "Slash" or zone_name == "Thrust"
+	var local_dmg := base_damage * (1.15 if sharp else 0.72)
+	limb_hp = maxf(limb_hp - local_dmg, 0.0)
+
+	if sharp:
+		_apply_blood_stain(clampf(local_dmg / 34.0, 0.18, 0.75))
+		bleed_rate = minf(bleed_rate + clampf(local_dmg * 0.075, 0.4, 3.5), 9.0)
+
+	if limb_hp <= max_limb_hp * 0.35:
+		is_crippled = true
+
+	var should_sever := severable and not is_severed and limb_hp <= 0.0 and zone_name == "Slash"
+	if is_instance_valid(owner_fighter) and owner_fighter.has_method("apply_limb_damage"):
+		owner_fighter.apply_limb_damage(
+			self,
+			zone_name,
+			base_damage * damage_multiplier,
+			world_pos,
+			impulse,
+			swing_dir,
+			should_sever
+		)
+
+
+func sever(impulse: Vector3) -> void:
+	if is_severed:
+		return
+	is_severed = true
+	is_crippled = true
+	bleed_rate = maxf(bleed_rate, 6.5)
+	_spray_timer = 4.2
+	_spray_pulse = 0.0
+
+	if not joint_path.is_empty():
+		var joint := get_node_or_null(joint_path) as Generic6DOFJoint3D
+		if joint:
+			joint.node_a = NodePath()
+			joint.node_b = NodePath()
+
+	freeze = false
+	gravity_scale = 1.0
+	_apply_blood_stain(0.85)
+	_spawn_stump_cap()
+
+	apply_impulse(impulse * 1.15 + Vector3(0.0, 2.4, 0.0))
+	apply_torque_impulse(Vector3(randf_range(-1.8, 1.8), randf_range(-1.8, 1.8), randf_range(-1.8, 1.8)))
+
+
+func _apply_blood_stain(delta_stain: float) -> void:
+	_stain_amount = clampf(_stain_amount + delta_stain, 0.0, 0.92)
+	var blood_color := Color(0.36, 0.02, 0.02, 1.0)
+	for sub in get_children():
+		if sub is MeshInstance3D and sub.name != "VisorMesh" and sub.name != "StumpCap":
+			var mat := (sub as MeshInstance3D).material_override as StandardMaterial3D
+			if mat:
+				mat.albedo_color = _base_color.lerp(blood_color, _stain_amount)
+				mat.roughness = lerpf(0.55, 0.22, _stain_amount)
+
+
+func _spawn_stump_cap() -> void:
+	if get_node_or_null("StumpCap"):
+		return
+	var cap := MeshInstance3D.new()
+	cap.name = "StumpCap"
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.068
+	sphere.height = 0.1
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.42, 0.02, 0.02, 1.0)
+	mat.roughness = 0.2
+	cap.mesh = sphere
+	cap.material_override = mat
+	cap.position = stump_local_pos
+	add_child(cap)

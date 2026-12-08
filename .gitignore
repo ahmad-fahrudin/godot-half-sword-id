@@ -1,0 +1,7 @@
+# Godot 4+ ignores
+.godot/
+*.tmp
+*.log
+export/
+build/
+Godot_v*

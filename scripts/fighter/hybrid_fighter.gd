@@ -1,0 +1,501 @@
+class_name HybridFighter
+extends CharacterBody3D
+## Karakter hybrid: kaki CharacterBody3D + active ragdoll PD-controller + trauma, knockdown, & dismemberment.
+
+signal health_changed(new_hp: float, max_hp: float)
+signal fighter_ko(fighter: HybridFighter, cause: String)
+signal hit_feedback(zone_name: String, limb_name: String, damage: float, world_pos: Vector3, swing_dir: Vector3, is_heavy: bool)
+signal limb_severed(fighter: HybridFighter, limb_name: String, world_pos: Vector3, swing_dir: Vector3)
+signal status_changed(status_text: String)
+signal blood_dripped(world_pos: Vector3, radius: float)
+
+@export var is_player: bool = true
+@export var max_hp: float = 100.0
+@export var move_speed: float = 3.2
+@export var turn_speed: float = 9.0
+@export var body_tint: Color = Color(0.24, 0.48, 0.85, 1.0)
+@export var enable_dismemberment: bool = true
+@export var enable_knockdown: bool = true
+
+@export_group("PD Tuning")
+@export var torso_pos_kp: float = 2400.0
+@export var torso_pos_kd: float = 150.0
+@export var torso_rot_kp: float = 280.0
+@export var torso_rot_kd: float = 26.0
+@export var hand_pull_kp: float = 520.0
+@export var hand_pull_kd: float = 32.0
+@export var weapon_rot_kp: float = 105.0
+@export var weapon_rot_kd: float = 8.5
+
+@onready var _hip_anchor: Marker3D = $HipAnchor
+@onready var _ragdoll_root: Node3D = $RagdollRoot
+@onready var _torso: FighterLimb = $RagdollRoot/Torso
+@onready var _head: FighterLimb = $RagdollRoot/Head
+@onready var _r_upper_arm: FighterLimb = $RagdollRoot/RightUpperArm
+@onready var _r_forearm: FighterLimb = $RagdollRoot/RightForearm
+@onready var _l_upper_arm: FighterLimb = $RagdollRoot/LeftUpperArm
+@onready var _l_forearm: FighterLimb = $RagdollRoot/LeftForearm
+@onready var _l_leg: FighterLimb = $RagdollRoot/LeftLeg
+@onready var _r_leg: FighterLimb = $RagdollRoot/RightLeg
+@onready var _weapon: WeaponPhysics = $RagdollRoot/Longsword
+@onready var _weapon_joint: Generic6DOFJoint3D = $RagdollRoot/WeaponGripJoint
+
+var controller: FighterController
+var opponent: Node3D
+var hp: float = 100.0
+var is_ko: bool = false
+
+var _stride_phase: float = 0.0
+var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
+var _limbs: Array[FighterLimb] = []
+var _shock_timer: float = 0.0
+var _knockdown_timer: float = 0.0
+var _weapon_dropped: bool = false
+var _drip_accum: float = 0.0
+var _last_status: String = ""
+
+
+func _ready() -> void:
+	hp = max_hp
+	_ragdoll_root.top_level = true
+	_ragdoll_root.global_transform = global_transform
+
+	_setup_collision_layers()
+	_setup_joints()
+	_setup_limbs_and_visuals()
+	_bind_controller()
+
+
+func set_opponent(target: Node3D) -> void:
+	opponent = target
+	if controller is AIController:
+		(controller as AIController).set_fighter_and_opponent(self, target)
+
+
+func get_weapon() -> WeaponPhysics:
+	return _weapon
+
+
+func apply_limb_damage(
+	limb: FighterLimb,
+	zone_name: String,
+	damage: float,
+	world_pos: Vector3,
+	impulse: Vector3,
+	swing_dir: Vector3,
+	should_sever: bool
+) -> void:
+	var sever_now := enable_dismemberment and should_sever and not limb.is_severed
+	var is_heavy := sever_now or damage >= 22.0 or limb == _head
+
+	if not is_ko:
+		hp = maxf(hp - damage, 0.0)
+		health_changed.emit(hp, max_hp)
+		hit_feedback.emit(zone_name, limb.limb_name, damage, world_pos, swing_dir, is_heavy)
+
+		if limb == _head:
+			_shock_timer = maxf(_shock_timer, clampf(damage * 0.035, 0.35, 1.3))
+		elif damage >= 16.0:
+			_shock_timer = maxf(_shock_timer, 0.38)
+
+		if enable_knockdown and _knockdown_timer <= 0.0 and ((limb == _head and damage >= 24.0) or damage >= 38.0):
+			_enter_knockdown(1.3)
+
+	if sever_now:
+		limb.sever(impulse)
+		limb_severed.emit(self, limb.limb_name, world_pos, swing_dir)
+
+		if limb == _r_forearm or limb == _r_upper_arm:
+			_drop_weapon()
+		if limb == _head and not is_ko:
+			_trigger_ko("DECAPITATION")
+		elif (limb == _l_leg or limb == _r_leg) and not is_ko:
+			_trigger_ko("KEHILANGAN KAKI")
+
+	if not is_ko and not _weapon_dropped and (_r_forearm.limb_hp <= 8.0 or _r_upper_arm.limb_hp <= 8.0):
+		_drop_weapon()
+
+	if not is_ko and hp <= 0.0:
+		_trigger_ko("KO")
+
+
+func _setup_collision_layers() -> void:
+	collision_layer = PhysicsLayers.get_capsule_layer(is_player)
+	collision_mask = PhysicsLayers.get_capsule_mask(is_player)
+
+	var limb_layer := PhysicsLayers.get_ragdoll_layer(is_player)
+	var limb_mask := PhysicsLayers.get_ragdoll_mask(is_player)
+
+	_limbs.clear()
+	for child in _ragdoll_root.get_children():
+		if child is FighterLimb:
+			var limb := child as FighterLimb
+			limb.collision_layer = limb_layer
+			limb.collision_mask = limb_mask
+			limb.owner_fighter = self
+			if limb != _l_leg and limb != _r_leg:
+				limb.gravity_scale = 0.0
+			_limbs.append(limb)
+
+	_weapon.owner_fighter = self
+	_weapon.configure_layers(is_player)
+	_weapon.hit_landed.connect(_on_weapon_hit_landed)
+
+
+func _setup_joints() -> void:
+	_configure_joint($RagdollRoot/NeckJoint, Vector3(-30, -45, -25), Vector3(35, 45, 25))
+	_configure_joint($RagdollRoot/RightShoulderJoint, Vector3(-110, -75, -75), Vector3(110, 75, 110))
+	_configure_joint($RagdollRoot/RightElbowJoint, Vector3(-125, -20, -20), Vector3(10, 20, 20))
+	_configure_joint($RagdollRoot/LeftShoulderJoint, Vector3(-110, -75, -110), Vector3(110, 75, 75))
+	_configure_joint($RagdollRoot/LeftElbowJoint, Vector3(-125, -20, -20), Vector3(10, 20, 20))
+	_configure_joint($RagdollRoot/LeftHipJoint, Vector3(-85, -30, -35), Vector3(70, 30, 35))
+	_configure_joint($RagdollRoot/RightHipJoint, Vector3(-85, -30, -35), Vector3(70, 30, 35))
+	_configure_joint(_weapon_joint, Vector3(-45, -35, -35), Vector3(45, 35, 35))
+
+
+func _configure_joint(joint: Generic6DOFJoint3D, min_deg: Vector3, max_deg: Vector3) -> void:
+	if not joint:
+		return
+	joint.set_flag_x(Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT, true)
+	joint.set_flag_y(Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT, true)
+	joint.set_flag_z(Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT, true)
+	joint.set_param_x(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, deg_to_rad(min_deg.x))
+	joint.set_param_x(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, deg_to_rad(max_deg.x))
+	joint.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, deg_to_rad(min_deg.y))
+	joint.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, deg_to_rad(max_deg.y))
+	joint.set_param_z(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, deg_to_rad(min_deg.z))
+	joint.set_param_z(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, deg_to_rad(max_deg.z))
+
+
+func _setup_limbs_and_visuals() -> void:
+	var armor_mat := StandardMaterial3D.new()
+	armor_mat.albedo_color = body_tint
+	armor_mat.roughness = 0.55
+
+	for limb in _limbs:
+		limb.apply_unique_armor_material(armor_mat)
+
+	_l_leg.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	_r_leg.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	_l_leg.freeze = true
+	_r_leg.freeze = true
+
+
+func _bind_controller() -> void:
+	var existing := get_node_or_null("Controller")
+	if existing:
+		existing.queue_free()
+
+	if is_player:
+		var pc := PlayerController.new()
+		pc.name = "Controller"
+		add_child(pc)
+		controller = pc
+	else:
+		var ac := AIController.new()
+		ac.name = "Controller"
+		add_child(ac)
+		ac.set_fighter_and_opponent(self, opponent)
+		controller = ac
+
+
+func _physics_process(delta: float) -> void:
+	_process_bleeding(delta)
+	_emit_status_if_changed()
+
+	if is_ko:
+		return
+
+	if _shock_timer > 0.0:
+		_shock_timer = maxf(_shock_timer - delta, 0.0)
+
+	if _knockdown_timer > 0.0:
+		_knockdown_timer -= delta
+		if _knockdown_timer <= 0.0:
+			_recover_from_knockdown()
+		return
+
+	_update_locomotion(delta)
+	_update_kinematic_legs(delta)
+	_update_active_ragdoll()
+
+
+func _process_bleeding(delta: float) -> void:
+	var total_bleed := 0.0
+	for limb in _limbs:
+		total_bleed += limb.bleed_rate
+
+	if total_bleed <= 0.0:
+		return
+
+	_drip_accum += total_bleed * delta
+	if _drip_accum >= 1.25:
+		_drip_accum = 0.0
+		blood_dripped.emit(_torso.global_position, clampf(0.18 + total_bleed * 0.025, 0.2, 0.5))
+
+	if not is_ko:
+		hp = maxf(hp - total_bleed * delta, 0.0)
+		health_changed.emit(hp, max_hp)
+		if hp <= 0.0:
+			_trigger_ko("KEHABISAN DARAH")
+
+
+func _emit_status_if_changed() -> void:
+	var tags: Array[String] = []
+	if is_ko:
+		tags.append("KO")
+	else:
+		if _knockdown_timer > 0.0:
+			tags.append("ROBOH")
+		elif _shock_timer > 0.0:
+			tags.append("TERGUNCANG")
+		if _r_forearm.is_severed or _l_forearm.is_severed:
+			tags.append("LENGAN PUTUS")
+		elif _weapon_dropped:
+			tags.append("SENJATA JATUH")
+		var bleed := 0.0
+		for limb in _limbs:
+			bleed += limb.bleed_rate
+		if bleed >= 1.5:
+			tags.append("PENDARAHAN")
+
+	var next_status := " • ".join(tags)
+	if next_status != _last_status:
+		_last_status = next_status
+		status_changed.emit(next_status)
+
+
+func _update_locomotion(delta: float) -> void:
+	if not is_on_floor():
+		velocity.y -= _gravity * delta
+
+	var input_vec := controller.move_input if controller else Vector2.ZERO
+	var move_mult := 0.55 if _shock_timer > 0.0 else 1.0
+	var forward_dir := -global_transform.basis.z
+	var right_dir := global_transform.basis.x
+	var move_dir := right_dir * input_vec.x + forward_dir * input_vec.y
+	if move_dir.length_squared() > 1.0:
+		move_dir = move_dir.normalized()
+
+	velocity.x = move_dir.x * move_speed * move_mult
+	velocity.z = move_dir.z * move_speed * move_mult
+	move_and_slide()
+
+	if is_instance_valid(opponent):
+		var to_opp := opponent.global_position - global_position
+		to_opp.y = 0.0
+		if to_opp.length_squared() > 0.001:
+			var target_yaw := atan2(-to_opp.x, -to_opp.z)
+			rotation.y = lerp_angle(rotation.y, target_yaw, clampf(turn_speed * delta, 0.0, 1.0))
+
+
+func _update_kinematic_legs(delta: float) -> void:
+	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	if horiz_speed > 0.15:
+		_stride_phase += delta * horiz_speed * 3.4
+	else:
+		_stride_phase = lerpf(_stride_phase, 0.0, clampf(delta * 8.0, 0.0, 1.0))
+
+	var stride_angle := sin(_stride_phase) * clampf(horiz_speed / move_speed, 0.0, 1.0) * 0.42
+	var basis_l := global_transform.basis * Basis(Vector3.RIGHT, stride_angle)
+	var basis_r := global_transform.basis * Basis(Vector3.RIGHT, -stride_angle)
+
+	if not _l_leg.is_severed:
+		_l_leg.global_transform = Transform3D(basis_l, global_transform * Vector3(-0.12, 0.48, sin(_stride_phase) * 0.08))
+	if not _r_leg.is_severed:
+		_r_leg.global_transform = Transform3D(basis_r, global_transform * Vector3(0.12, 0.48, -sin(_stride_phase) * 0.08))
+
+
+func _update_active_ragdoll() -> void:
+	var aim := controller.hand_aim if controller else Vector2(0.25, 0.1)
+	var aim_vel := controller.aim_velocity if controller else Vector2.ZERO
+	var thrusting := controller.is_thrusting if controller else false
+	var half_sword := controller.is_half_sword if controller else false
+
+	var pain_scale := 0.35 if _shock_timer > 0.0 else 1.0
+	var r_arm_scale := 0.0 if _r_forearm.is_severed or _r_upper_arm.is_severed else (0.35 if _r_forearm.is_crippled or _r_upper_arm.is_crippled else 1.0)
+	var l_arm_scale := 0.0 if _l_forearm.is_severed or _l_upper_arm.is_severed else (0.35 if _l_forearm.is_crippled or _l_upper_arm.is_crippled else 1.0)
+
+	# 1. Torso mengikuti HipAnchor & orientasi tegak (melemah saat shock).
+	var torso_target_pos := _hip_anchor.global_position + Vector3(0.0, 0.08, 0.0)
+	_torso.apply_central_force(PDController.compute_linear_force(
+		_torso.global_position,
+		torso_target_pos,
+		_torso.linear_velocity,
+		torso_pos_kp * pain_scale,
+		torso_pos_kd,
+		1600.0
+	))
+
+	var lean_yaw := -aim.x * 0.28
+	var lean_pitch := -0.14 if thrusting else (-aim.y * 0.12)
+	var torso_target_basis := global_transform.basis * Basis.from_euler(Vector3(lean_pitch, lean_yaw, 0.0))
+	_torso.apply_torque(PDController.compute_angular_torque(
+		_torso.global_transform.basis,
+		torso_target_basis,
+		_torso.angular_velocity,
+		torso_rot_kp * pain_scale,
+		torso_rot_kd,
+		420.0
+	))
+
+	# 2. Kepala tetap tegak menatap lawan selama belum terputus.
+	if not _head.is_severed:
+		_head.apply_torque(PDController.compute_angular_torque(
+			_head.global_transform.basis,
+			global_transform.basis,
+			_head.angular_velocity,
+			70.0 * pain_scale,
+			8.0,
+			120.0
+		))
+
+	# 3. Tarik tangan kanan menuju titik target mouse/AI.
+	if r_arm_scale > 0.0:
+		var reach_z := -0.96 if thrusting else (-0.64 if half_sword else -0.58)
+		var hand_local := Vector3(aim.x * 0.56 + 0.14, 1.28 + aim.y * 0.48, reach_z)
+		var hand_target_world := global_transform * hand_local
+		var hand_world := _r_forearm.global_transform * Vector3(0.0, -0.16, 0.0)
+		var hand_vel := _r_forearm.linear_velocity + _r_forearm.angular_velocity.cross(hand_world - _r_forearm.global_position)
+
+		var pull_kp := hand_pull_kp * (1.35 if half_sword else 1.0) * pain_scale * r_arm_scale
+		var pull_force := PDController.compute_linear_force(
+			hand_world,
+			hand_target_world,
+			hand_vel,
+			pull_kp,
+			hand_pull_kd,
+			520.0
+		)
+		_r_forearm.apply_force(pull_force, hand_world - _r_forearm.global_position)
+
+		_r_upper_arm.apply_torque(PDController.compute_angular_torque(
+			_r_upper_arm.global_transform.basis,
+			global_transform.basis * Basis.from_euler(Vector3(-0.35, -aim.x * 0.3, 0.15)),
+			_r_upper_arm.angular_velocity,
+			32.0 * pain_scale * r_arm_scale,
+			5.0,
+			60.0
+		))
+
+	# 4. Orientasi bilah pedang selama belum terjatuh.
+	if not _weapon_dropped:
+		var weapon_target_basis := _compute_weapon_target_basis(aim, aim_vel, thrusting, half_sword)
+		var w_kp := weapon_rot_kp * (1.55 if half_sword else 1.0) * pain_scale * maxf(r_arm_scale, 0.25)
+		var w_kd := weapon_rot_kd * (1.3 if half_sword else 1.0)
+		_weapon.apply_torque(PDController.compute_angular_torque(
+			_weapon.global_transform.basis,
+			weapon_target_basis,
+			_weapon.angular_velocity,
+			w_kp,
+			w_kd,
+			160.0
+		))
+
+	# 5. Tangan kiri: stance pasif atau half-sword.
+	if l_arm_scale > 0.0:
+		var l_hand_world := _l_forearm.global_transform * Vector3(0.0, -0.16, 0.0)
+		var l_hand_vel := _l_forearm.linear_velocity + _l_forearm.angular_velocity.cross(l_hand_world - _l_forearm.global_position)
+		var l_target_world := global_transform * Vector3(-0.34, 1.24, -0.38)
+		var l_kp := 220.0 * pain_scale * l_arm_scale
+		if half_sword and not _weapon_dropped:
+			l_target_world = _weapon.global_transform * Vector3(0.0, 0.46, 0.0)
+			l_kp = 540.0 * pain_scale * l_arm_scale
+
+		_l_forearm.apply_force(PDController.compute_linear_force(
+			l_hand_world,
+			l_target_world,
+			l_hand_vel,
+			l_kp,
+			26.0,
+			420.0
+		), l_hand_world - _l_forearm.global_position)
+
+		_l_upper_arm.apply_torque(PDController.compute_angular_torque(
+			_l_upper_arm.global_transform.basis,
+			global_transform.basis * Basis.from_euler(Vector3(-0.35, 0.25, -0.15)),
+			_l_upper_arm.angular_velocity,
+			28.0 * pain_scale * l_arm_scale,
+			5.0,
+			55.0
+		))
+
+
+func _compute_weapon_target_basis(aim: Vector2, aim_vel: Vector2, thrusting: bool, half_sword: bool) -> Basis:
+	if thrusting:
+		return global_transform.basis * Basis.from_euler(Vector3(-PI * 0.5, 0.0, 0.0))
+
+	var pitch := -0.68 - aim.y * 0.32
+	var yaw := -aim.x * 0.55
+	var swing_roll := clampf(-aim_vel.x * 0.32 - aim.x * 0.45, -1.25, 1.25)
+	if half_sword:
+		pitch = -0.95 - aim.y * 0.25
+		swing_roll *= 0.65
+
+	return global_transform.basis * Basis.from_euler(Vector3(pitch, yaw, swing_roll))
+
+
+func _on_weapon_hit_landed(
+	target_node: Node,
+	zone_name: String,
+	damage: float,
+	world_pos: Vector3,
+	impulse: Vector3,
+	swing_dir: Vector3
+) -> void:
+	if target_node is FighterLimb:
+		(target_node as FighterLimb).receive_weapon_hit(zone_name, damage, world_pos, impulse, swing_dir)
+
+
+func _drop_weapon() -> void:
+	if _weapon_dropped:
+		return
+	_weapon_dropped = true
+	if _weapon_joint:
+		_weapon_joint.node_a = NodePath()
+		_weapon_joint.node_b = NodePath()
+
+
+func _enter_knockdown(duration: float) -> void:
+	_knockdown_timer = duration
+	collision_layer = 0
+	collision_mask = 0
+	velocity = Vector3.ZERO
+	_l_leg.freeze = false
+	_r_leg.freeze = false
+	for limb in _limbs:
+		limb.gravity_scale = 1.0
+
+
+func _recover_from_knockdown() -> void:
+	if is_ko or _l_leg.is_severed or _r_leg.is_severed:
+		return
+	global_position = Vector3(_torso.global_position.x, 0.05, _torso.global_position.z)
+	collision_layer = PhysicsLayers.get_capsule_layer(is_player)
+	collision_mask = PhysicsLayers.get_capsule_mask(is_player)
+	_l_leg.freeze = true
+	_r_leg.freeze = true
+	for limb in _limbs:
+		if limb != _l_leg and limb != _r_leg and not limb.is_severed:
+			limb.gravity_scale = 0.0
+
+
+func _trigger_ko(cause: String) -> void:
+	if is_ko:
+		return
+	is_ko = true
+	_knockdown_timer = 0.0
+	if controller:
+		controller.enabled = false
+
+	_drop_weapon()
+	collision_layer = 0
+	collision_mask = 0
+	velocity = Vector3.ZERO
+
+	_l_leg.freeze = false
+	_r_leg.freeze = false
+	for limb in _limbs:
+		limb.gravity_scale = 1.0
+
+	fighter_ko.emit(self, cause)
