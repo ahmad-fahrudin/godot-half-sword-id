@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://x5mwgsm3uy0c"
-path="res://.godot/imported/left_leg.glb-5fcff4a4a918a232d6fbeebbeb4b5435.scn"
+uid="uid://ep6x3n1qxans"
+path="res://.godot/imported/left_shin.glb-1da940ed826a127b06c02946da26b63f.scn"
 
 [deps]
 
-source_file="res://assets/characters/pendekar_silat/left_leg.glb"
-dest_files=["res://.godot/imported/left_leg.glb-5fcff4a4a918a232d6fbeebbeb4b5435.scn"]
+source_file="res://assets/characters/petani/left_shin.glb"
+dest_files=["res://.godot/imported/left_shin.glb-1da940ed826a127b06c02946da26b63f.scn"]
 
 [params]
 

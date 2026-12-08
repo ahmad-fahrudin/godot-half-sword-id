@@ -19,10 +19,10 @@ signal blood_dripped(world_pos: Vector3, radius: float)
 @export var enable_knockdown: bool = true
 
 @export_group("PD Tuning")
-@export var torso_pos_kp: float = 2400.0
-@export var torso_pos_kd: float = 150.0
-@export var torso_rot_kp: float = 280.0
-@export var torso_rot_kd: float = 26.0
+@export var torso_pos_kp: float = 3200.0
+@export var torso_pos_kd: float = 175.0
+@export var torso_rot_kp: float = 420.0
+@export var torso_rot_kd: float = 34.0
 @export var hand_pull_kp: float = 520.0
 @export var hand_pull_kd: float = 32.0
 @export var weapon_rot_kp: float = 105.0
@@ -38,6 +38,8 @@ signal blood_dripped(world_pos: Vector3, radius: float)
 @onready var _l_forearm: FighterLimb = $RagdollRoot/LeftForearm
 @onready var _l_leg: FighterLimb = $RagdollRoot/LeftLeg
 @onready var _r_leg: FighterLimb = $RagdollRoot/RightLeg
+@onready var _l_knee: Node3D = $RagdollRoot/LeftLeg.get_node_or_null("KneePivot")
+@onready var _r_knee: Node3D = $RagdollRoot/RightLeg.get_node_or_null("KneePivot")
 @onready var _weapon: WeaponPhysics = $RagdollRoot/Longsword
 @onready var _weapon_joint: Generic6DOFJoint3D = $RagdollRoot/WeaponGripJoint
 
@@ -47,6 +49,10 @@ var hp: float = 100.0
 var is_ko: bool = false
 
 var _stride_phase: float = 0.0
+var _stride_amp: float = 0.0
+var _stride_dir: float = 1.0
+var _pelvis_bob: float = 0.0
+var _move_lean_local: Vector2 = Vector2.ZERO
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 var _limbs: Array[FighterLimb] = []
 var _shock_timer: float = 0.0
@@ -281,8 +287,11 @@ func _update_locomotion(delta: float) -> void:
 	if move_dir.length_squared() > 1.0:
 		move_dir = move_dir.normalized()
 
-	velocity.x = move_dir.x * move_speed * move_mult
-	velocity.z = move_dir.z * move_speed * move_mult
+	var target_vx := move_dir.x * move_speed * move_mult
+	var target_vz := move_dir.z * move_speed * move_mult
+	var accel_rate := 12.0 if move_dir.length_squared() > 0.01 else 14.0
+	velocity.x = lerpf(velocity.x, target_vx, clampf(delta * accel_rate, 0.0, 1.0))
+	velocity.z = lerpf(velocity.z, target_vz, clampf(delta * accel_rate, 0.0, 1.0))
 	move_and_slide()
 
 	if is_instance_valid(opponent):
@@ -294,20 +303,71 @@ func _update_locomotion(delta: float) -> void:
 
 
 func _update_kinematic_legs(delta: float) -> void:
-	var horiz_speed := Vector2(velocity.x, velocity.z).length()
-	if horiz_speed > 0.15:
-		_stride_phase += delta * horiz_speed * 3.4
-	else:
-		_stride_phase = lerpf(_stride_phase, 0.0, clampf(delta * 8.0, 0.0, 1.0))
+	var world_vel := Vector3(velocity.x, 0.0, velocity.z)
+	var horiz_speed := world_vel.length()
+	var local_vel := global_transform.basis.inverse() * world_vel
+	var fwd_speed := -local_vel.z
+	var right_speed := local_vel.x
 
-	var stride_angle := sin(_stride_phase) * clampf(horiz_speed / move_speed, 0.0, 1.0) * 0.42
-	var basis_l := global_transform.basis * Basis(Vector3.RIGHT, stride_angle)
-	var basis_r := global_transform.basis * Basis(Vector3.RIGHT, -stride_angle)
+	var speed_norm := clampf(horiz_speed / maxf(move_speed, 0.01), 0.0, 1.0)
+	var target_amp := speed_norm if horiz_speed > 0.08 else 0.0
+	_stride_amp = lerpf(_stride_amp, target_amp, clampf(delta * 10.0, 0.0, 1.0))
+
+	if horiz_speed > 0.08:
+		var dir_sign := -1.0 if fwd_speed < -0.25 else 1.0
+		_stride_dir = lerpf(_stride_dir, dir_sign, clampf(delta * 10.0, 0.0, 1.0))
+		_stride_phase = fposmod(_stride_phase + delta * horiz_speed * 2.85 * dir_sign, TAU)
+
+	var vel_local_norm := Vector2(right_speed, fwd_speed) / maxf(move_speed, 0.01)
+	_move_lean_local = _move_lean_local.lerp(vel_local_norm, clampf(delta * 8.0, 0.0, 1.0))
+	_pelvis_bob = -0.024 * _stride_amp * (0.5 + 0.5 * cos(2.0 * _stride_phase))
+
+	var fwd_ratio := clampf(fwd_speed / maxf(horiz_speed, 0.01), -1.0, 1.0) if horiz_speed > 0.08 else 0.0
+	var right_ratio := clampf(right_speed / maxf(horiz_speed, 0.01), -1.0, 1.0) if horiz_speed > 0.08 else 0.0
 
 	if not _l_leg.is_severed:
-		_l_leg.global_transform = Transform3D(basis_l, global_transform * Vector3(-0.12, 0.48, sin(_stride_phase) * 0.08))
+		_apply_human_leg_pose(_l_leg, _l_knee, -0.13, _stride_phase, _stride_amp, fwd_ratio, right_ratio, true)
+	elif _l_knee:
+		_l_knee.rotation = _l_knee.rotation.lerp(Vector3.ZERO, clampf(delta * 14.0, 0.0, 1.0))
+
 	if not _r_leg.is_severed:
-		_r_leg.global_transform = Transform3D(basis_r, global_transform * Vector3(0.12, 0.48, -sin(_stride_phase) * 0.08))
+		_apply_human_leg_pose(_r_leg, _r_knee, 0.13, fposmod(_stride_phase + PI, TAU), _stride_amp, fwd_ratio, right_ratio, false)
+	elif _r_knee:
+		_r_knee.rotation = _r_knee.rotation.lerp(Vector3.ZERO, clampf(delta * 14.0, 0.0, 1.0))
+
+
+func _apply_human_leg_pose(
+	leg: FighterLimb,
+	knee: Node3D,
+	side_x: float,
+	phase: float,
+	amp: float,
+	fwd_ratio: float,
+	right_ratio: float,
+	is_lead: bool
+) -> void:
+	# Stance kuda-kuda ringan saat diam agar tidak kaku seperti manekin.
+	var idle_pitch := 0.065 if is_lead else -0.065
+	var idle_knee := 0.16
+
+	var sagittal := clampf(absf(fwd_ratio) + 0.35 * absf(right_ratio), 0.35, 1.0)
+	var swing_pitch := sin(phase) * 0.38 * amp * sagittal
+	var hip_pitch := lerpf(idle_pitch, swing_pitch, amp)
+	var hip_roll := sin(phase) * 0.14 * amp * right_ratio
+
+	# Tekukan lutut alami: terangkat saat kaki mengayun maju, hampir lurus saat menapak.
+	var swing_lift := maxf(0.0, cos(phase - 0.35 * _stride_dir))
+	var walk_knee := 0.12 + 0.56 * swing_lift
+	var knee_bend := lerpf(idle_knee, walk_knee, amp)
+
+	# Pivot tepat di sendi pinggul (y = 0.96 + bob) supaya pinggul tidak tertarik/lepas dari torso.
+	var hip_world := global_transform * Vector3(side_x, 0.96 + _pelvis_bob, 0.0)
+	var leg_basis := global_transform.basis * Basis(Vector3.RIGHT, hip_pitch) * Basis(Vector3.FORWARD, hip_roll)
+	var leg_pos := hip_world + leg_basis * Vector3(0.0, -0.48, 0.0)
+	leg.global_transform = Transform3D(leg_basis, leg_pos)
+
+	if knee:
+		knee.rotation = Vector3(-knee_bend, 0.0, 0.0)
 
 
 func _update_active_ragdoll() -> void:
@@ -320,8 +380,8 @@ func _update_active_ragdoll() -> void:
 	var r_arm_scale := 0.0 if _r_forearm.is_severed or _r_upper_arm.is_severed else (0.35 if _r_forearm.is_crippled or _r_upper_arm.is_crippled else 1.0)
 	var l_arm_scale := 0.0 if _l_forearm.is_severed or _l_upper_arm.is_severed else (0.35 if _l_forearm.is_crippled or _l_upper_arm.is_crippled else 1.0)
 
-	# 1. Torso mengikuti HipAnchor & orientasi tegak (melemah saat shock).
-	var torso_target_pos := _hip_anchor.global_position + Vector3(0.0, 0.08, 0.0)
+	# 1. Torso mengikuti HipAnchor & orientasi tegak (termasuk bob langkah & counter-twist alami).
+	var torso_target_pos := _hip_anchor.global_position + Vector3(0.0, 0.08 + _pelvis_bob, 0.0)
 	_torso.apply_central_force(PDController.compute_linear_force(
 		_torso.global_position,
 		torso_target_pos,
@@ -331,9 +391,12 @@ func _update_active_ragdoll() -> void:
 		1600.0
 	))
 
-	var lean_yaw := -aim.x * 0.28
-	var lean_pitch := -0.14 if thrusting else (-aim.y * 0.12)
-	var torso_target_basis := global_transform.basis * Basis.from_euler(Vector3(lean_pitch, lean_yaw, 0.0))
+	var walk_twist := -sin(_stride_phase) * 0.08 * _stride_amp
+	var lean_yaw := -aim.x * 0.28 + walk_twist
+	var base_stance_pitch := -0.065
+	var lean_pitch := (base_stance_pitch - 0.10 if thrusting else (base_stance_pitch - aim.y * 0.10)) - _move_lean_local.y * 0.08
+	var lean_roll := -_move_lean_local.x * 0.07
+	var torso_target_basis := global_transform.basis * Basis.from_euler(Vector3(lean_pitch, lean_yaw, lean_roll))
 	_torso.apply_torque(PDController.compute_angular_torque(
 		_torso.global_transform.basis,
 		torso_target_basis,
@@ -400,7 +463,11 @@ func _update_active_ragdoll() -> void:
 	if l_arm_scale > 0.0:
 		var l_hand_world := _l_forearm.global_transform * Vector3(0.0, -0.16, 0.0)
 		var l_hand_vel := _l_forearm.linear_velocity + _l_forearm.angular_velocity.cross(l_hand_world - _l_forearm.global_position)
-		var l_target_world := global_transform * Vector3(-0.34, 1.24, -0.38)
+		var l_target_world := global_transform * Vector3(
+			-0.34,
+			1.22 + sin(_stride_phase) * 0.04 * _stride_amp,
+			-0.38 - sin(_stride_phase) * 0.06 * _stride_amp
+		)
 		var l_kp := 220.0 * pain_scale * l_arm_scale
 		if half_sword and not _weapon_dropped:
 			l_target_world = _weapon.global_transform * Vector3(0.0, 0.46, 0.0)
@@ -467,6 +534,10 @@ func _enter_knockdown(duration: float) -> void:
 	velocity = Vector3.ZERO
 	_l_leg.freeze = false
 	_r_leg.freeze = false
+	if _l_knee:
+		_l_knee.rotation = Vector3.ZERO
+	if _r_knee:
+		_r_knee.rotation = Vector3.ZERO
 	for limb in _limbs:
 		limb.gravity_scale = 1.0
 
@@ -499,6 +570,10 @@ func _trigger_ko(cause: String) -> void:
 
 	_l_leg.freeze = false
 	_r_leg.freeze = false
+	if _l_knee:
+		_l_knee.rotation = Vector3.ZERO
+	if _r_knee:
+		_r_knee.rotation = Vector3.ZERO
 	for limb in _limbs:
 		limb.gravity_scale = 1.0
 

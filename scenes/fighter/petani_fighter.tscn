@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/fighter/hybrid_fighter.tscn" id="1_base"]
 [ext_resource type="PackedScene" path="res://assets/characters/petani/torso.glb" id="2_torso"]
@@ -7,8 +7,10 @@
 [ext_resource type="PackedScene" path="res://assets/characters/petani/right_forearm.glb" id="5_r_farm"]
 [ext_resource type="PackedScene" path="res://assets/characters/petani/left_upper_arm.glb" id="6_l_uarm"]
 [ext_resource type="PackedScene" path="res://assets/characters/petani/left_forearm.glb" id="7_l_farm"]
-[ext_resource type="PackedScene" path="res://assets/characters/petani/left_leg.glb" id="8_l_leg"]
-[ext_resource type="PackedScene" path="res://assets/characters/petani/right_leg.glb" id="9_r_leg"]
+[ext_resource type="PackedScene" path="res://assets/characters/petani/left_thigh.glb" id="8_l_thigh"]
+[ext_resource type="PackedScene" path="res://assets/characters/petani/left_shin.glb" id="9_l_shin"]
+[ext_resource type="PackedScene" path="res://assets/characters/petani/right_thigh.glb" id="10_r_thigh"]
+[ext_resource type="PackedScene" path="res://assets/characters/petani/right_shin.glb" id="11_r_shin"]
 
 [node name="PetaniFighter" instance=ExtResource("1_base")]
 use_custom_visuals = true
@@ -49,9 +51,19 @@ visible = false
 [node name="MeshInstance3D" parent="RagdollRoot/LeftLeg"]
 visible = false
 
-[node name="VisualModel" parent="RagdollRoot/LeftLeg" instance=ExtResource("8_l_leg")]
+[node name="VisualModel" parent="RagdollRoot/LeftLeg" instance=ExtResource("8_l_thigh")]
+
+[node name="KneePivot" type="Node3D" parent="RagdollRoot/LeftLeg"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0)
+
+[node name="ShinModel" parent="RagdollRoot/LeftLeg/KneePivot" instance=ExtResource("9_l_shin")]
 
 [node name="MeshInstance3D" parent="RagdollRoot/RightLeg"]
 visible = false
 
-[node name="VisualModel" parent="RagdollRoot/RightLeg" instance=ExtResource("9_r_leg")]
+[node name="VisualModel" parent="RagdollRoot/RightLeg" instance=ExtResource("10_r_thigh")]
+
+[node name="KneePivot" type="Node3D" parent="RagdollRoot/RightLeg"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0)
+
+[node name="ShinModel" parent="RagdollRoot/RightLeg/KneePivot" instance=ExtResource("11_r_shin")]
